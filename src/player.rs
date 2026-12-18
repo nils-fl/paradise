@@ -201,7 +201,7 @@ fn open(url: &str, stop: Arc<AtomicBool>, events: Sender<Event>) -> Result<Strea
         .build()
         .map_err(|e| e.to_string())?;
     let (channels, rate) = (decoder.channels(), decoder.sample_rate());
-    eprintln!("rp: streaming {url} ({rate} Hz, {channels} ch)");
+    eprintln!("paradise: streaming {url} ({rate} Hz, {channels} ch)");
     let (tx, rx): (SyncSender<Msg>, _) = mpsc::sync_channel(QUEUE_CHUNKS);
     std::thread::spawn(move || {
         let mut decoder = decoder;
@@ -299,7 +299,7 @@ pub fn spawn(on_event: impl Fn(Event) + Send + 'static) -> Sender<Cmd> {
             }
             // Stream ended (server restart, network hiccup, stalled read): reconnect.
             if current.as_ref().is_some_and(|p| p.player.empty()) {
-                eprintln!("rp: stream ended, reconnecting");
+                eprintln!("paradise: stream ended, reconnecting");
                 current = None;
                 retry_at = Some(Instant::now());
             }

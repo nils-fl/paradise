@@ -1670,6 +1670,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "paradise"
+version = "0.1.0"
+dependencies = [
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "rodio",
+ "serde",
+ "serde_json",
+ "souvlaki",
+ "tao",
+ "tray-icon",
+ "ureq",
+]
+
+[[package]]
 name = "parking"
 version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1821,22 +1837,6 @@ dependencies = [
  "num-rational",
  "symphonia",
  "thiserror 2.0.21",
-]
-
-[[package]]
-name = "rp"
-version = "0.1.0"
-dependencies = [
- "objc2",
- "objc2-app-kit",
- "objc2-foundation",
- "rodio",
- "serde",
- "serde_json",
- "souvlaki",
- "tao",
- "tray-icon",
- "ureq",
 ]
 
 [[package]]

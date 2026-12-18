@@ -2,10 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>rp</string>
-  <key>CFBundleDisplayName</key><string>rp</string>
-  <key>CFBundleIdentifier</key><string>local.rp.player</string>
-  <key>CFBundleExecutable</key><string>rp</string>
+  <key>CFBundleName</key><string>Paradise</string>
+  <key>CFBundleDisplayName</key><string>Paradise</string>
+  <key>CFBundleIdentifier</key><string>local.paradise.player</string>
+  <key>CFBundleExecutable</key><string>paradise</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleVersion</key><string>0.1.0</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>

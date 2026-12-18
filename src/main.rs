@@ -1,8 +1,10 @@
-//! rp — a tiny Radio Paradise menu bar player.
+//! Paradise — a tiny Radio Paradise menu bar player.
 
+mod account;
 mod meta;
 mod player;
 
+use account::{Account, url_encode};
 use meta::{CHANNELS, NowPlaying, Saved};
 use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, PlatformConfig};
 use std::sync::Arc;
@@ -18,7 +20,7 @@ use objc2_app_kit::{
     NSForegroundColorAttributeName, NSKernAttributeName,
 };
 use objc2_foundation::{NSMutableAttributedString, NSNumber, NSRange, NSString};
-use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 const TITLE_MAX: usize = 36;
@@ -29,6 +31,10 @@ enum UserEvent {
     Player(player::Event),
     /// Song details from the API: channel, fetch generation, details.
     Details(usize, u64, NowPlaying),
+    /// Sign-in finished: None if cancelled.
+    SignedIn(Option<Result<Account, String>>),
+    /// A rating was sent: song id, rating before the click, what the server answered.
+    Rated(u32, Option<u8>, Result<u8, account::Error>),
 }
 
 /// Distance from (px, py) to a round-capped segment a–b of radius r (negative = inside).
@@ -82,18 +88,6 @@ fn icon() -> Icon {
         }
     }
     Icon::from_rgba(rgba, N, N).expect("icon")
-}
-
-/// Percent-encodes everything except unreserved URL characters.
-fn url_encode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() * 3);
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
 }
 
 /// Opens a Spotify search for the song: the desktop app if installed, else the web player.
@@ -180,6 +174,16 @@ struct App {
     flac_item: CheckMenuItem,
     channel_items: Vec<CheckMenuItem>,
     quit_item: MenuItem,
+    /// "Rate" submenu (signed in) or "Sign In to Rate…" (signed out), below "Open in Spotify".
+    rate_menu: Submenu,
+    /// Ratings 10 down to 1.
+    rate_items: Vec<CheckMenuItem>,
+    sign_out_item: MenuItem,
+    sign_in_item: MenuItem,
+    account: Option<Account>,
+    signing_in: bool,
+    /// Last rating error, shown in the submenu title until the song changes.
+    rate_error: Option<String>,
     controls: Option<MediaControls>,
     audio: mpsc::Sender<player::Cmd>,
     proxy: EventLoopProxy<UserEvent>,
@@ -255,16 +259,17 @@ impl App {
     fn fetch_details(&mut self, delay_secs: u64) {
         self.fetch_gen += 1;
         let (idx, generation, proxy) = (self.saved.channel, self.fetch_gen, self.proxy.clone());
+        let cookie = self.account.as_ref().map(|a| a.cookie.clone());
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(delay_secs));
-            let np = meta::fetch(CHANNELS[idx].id).unwrap_or_default();
+            let np = meta::fetch(CHANNELS[idx].id, cookie.as_deref()).unwrap_or_default();
             let _ = proxy.send_event(UserEvent::Details(idx, generation, np));
         });
     }
 
     /// A new title from the stream: the song you hear right now.
     fn on_stream_title(&mut self, title: &str, cover: &str, first: bool) {
-        eprintln!("rp: now playing: {title}");
+        eprintln!("paradise: now playing: {title}");
         let mut np = NowPlaying::from_stream_title(title, cover);
         if self.now.as_ref().is_some_and(|n| n.same_song(&np)) {
             return;
@@ -273,6 +278,7 @@ impl App {
             np.start = Some(SystemTime::now()); // a song change, heard right now
         }
         self.now = Some(np);
+        self.rate_error = None;
         self.fetch_details(0);
         self.refresh();
     }
@@ -285,7 +291,7 @@ impl App {
         api.start = api_start.map(|t| shift(t, self.offset_ms));
         let remaining = api.progress().map(|(e, d)| (d - e).as_secs());
         if std::env::var_os("RP_DEBUG").is_some() {
-            eprintln!("rp: details {:?} ({remaining:?}s left, offset {}ms)", api.title, self.offset_ms);
+            eprintln!("paradise: details {:?} ({remaining:?}s left, offset {}ms)", api.title, self.offset_ms);
         }
         if self.polling() {
             // Next poll just after this song should end. The API can answer from a stale cache:
@@ -316,6 +322,11 @@ impl App {
                     now.cover = api.cover;
                 }
                 now.duration = api.duration;
+                now.song_id = api.song_id;
+                now.avg_rating = api.avg_rating;
+                if api.user_rating.is_some() {
+                    now.user_rating = api.user_rating; // keep a rating just made if the API lags
+                }
                 match (now.start, api_start) {
                     // Heard the song change: learn how far the audio lags the API's schedule.
                     (Some(heard), Some(sched)) => {
@@ -331,7 +342,113 @@ impl App {
             }
             // AAC: the stream title decides which song is playing; the API can run ahead.
             Some(_) if !polling => return,
-            _ => self.now = Some(api),
+            _ => {
+                self.now = Some(api);
+                self.rate_error = None;
+            }
+        }
+        self.refresh();
+    }
+
+    /// Puts the Rate submenu or the sign-in item below "Open in Spotify".
+    fn place_account_items(&mut self) {
+        let _ = self.menu.remove(&self.rate_menu);
+        let _ = self.menu.remove(&self.sign_in_item);
+        let spotify = self.spotify_item.id();
+        let at = self.menu.items().iter().position(|i| i.id() == spotify).map_or(0, |i| i + 1);
+        match &self.account {
+            Some(a) => {
+                self.sign_out_item.set_text(format!("Sign Out ({})", truncate(&a.username, 30)));
+                let _ = self.menu.insert(&self.rate_menu, at);
+            }
+            None => {
+                let _ = self.menu.insert(&self.sign_in_item, at);
+            }
+        }
+    }
+
+    fn sign_in(&mut self) {
+        if self.signing_in {
+            return;
+        }
+        self.signing_in = true;
+        self.sign_in_item.set_text("Signing In…");
+        self.sign_in_item.set_enabled(false);
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let Some((user, pass)) = account::ask_credentials() else {
+                let _ = proxy.send_event(UserEvent::SignedIn(None));
+                return;
+            };
+            let result = account::login(&user, &pass).map_err(|e| e.to_string());
+            let failed = result.as_ref().err().cloned();
+            let _ = proxy.send_event(UserEvent::SignedIn(Some(result)));
+            if let Some(e) = failed {
+                account::alert(&format!("Sign-in failed.\n\n{e}"));
+            }
+        });
+    }
+
+    fn on_signed_in(&mut self, result: Option<Result<Account, String>>) {
+        self.signing_in = false;
+        self.sign_in_item.set_text("Sign In to Rate…");
+        self.sign_in_item.set_enabled(true);
+        if let Some(Ok(account)) = result {
+            eprintln!("paradise: signed in as {}", account.username);
+            account.save();
+            self.account = Some(account);
+            self.place_account_items();
+            self.fetch_details(0); // picks up your rating of the current song
+        }
+    }
+
+    fn sign_out(&mut self) {
+        Account::clear();
+        self.account = None;
+        if let Some(np) = &mut self.now {
+            np.user_rating = None;
+        }
+        self.place_account_items();
+        self.refresh();
+    }
+
+    fn rate(&mut self, rating: u8) {
+        let (Some(np), Some(account)) = (&mut self.now, &self.account) else { return };
+        let Some(song_id) = np.song_id else { return };
+        let before = np.user_rating;
+        np.user_rating = Some(rating); // show it right away
+        self.rate_error = None;
+        let (cookie, proxy) = (account.cookie.clone(), self.proxy.clone());
+        std::thread::spawn(move || {
+            let result = account::rate(&cookie, song_id, rating);
+            let _ = proxy.send_event(UserEvent::Rated(song_id, before, result));
+        });
+        self.refresh();
+    }
+
+    fn on_rated(&mut self, song_id: u32, before: Option<u8>, result: Result<u8, account::Error>) {
+        let current = self.now.as_mut().filter(|np| np.song_id == Some(song_id));
+        match result {
+            Ok(r) => {
+                eprintln!("paradise: rated song {song_id}: {r}");
+                if let Some(np) = current {
+                    np.user_rating = Some(r);
+                }
+            }
+            Err(e) => {
+                eprintln!("paradise: rating song {song_id} failed: {e}");
+                if let Some(np) = current {
+                    np.user_rating = before;
+                }
+                if matches!(e, account::Error::SignedOut) {
+                    self.sign_out();
+                    std::thread::spawn(|| {
+                        account::alert("Radio Paradise no longer accepts your sign-in. Please sign in again.")
+                    });
+                } else {
+                    self.rate_error = Some(e.to_string());
+                }
+            }
         }
         self.refresh();
     }
@@ -341,6 +458,19 @@ impl App {
         let chan = CHANNELS[self.saved.channel].name;
         self.play_item.set_text(if playing { "Pause" } else { "Play" });
         self.spotify_item.set_enabled(self.now.is_some());
+
+        let song_id = self.now.as_ref().and_then(|n| n.song_id);
+        let mine = self.now.as_ref().and_then(|n| n.user_rating);
+        for (i, item) in self.rate_items.iter().enumerate() {
+            item.set_enabled(song_id.is_some());
+            item.set_checked(mine == Some(10 - i as u8));
+        }
+        let avg = self.now.as_ref().and_then(|n| n.avg_rating);
+        self.rate_menu.set_text(match (&self.rate_error, avg) {
+            (Some(e), _) => truncate(&format!("Rate — failed: {e}"), 50),
+            (None, Some(a)) => format!("Rate  (avg {a:.1})"),
+            (None, None) => "Rate".to_string(),
+        });
 
         let (title, full) = match &self.now {
             Some(np) => {
@@ -424,6 +554,15 @@ fn main() {
         .collect();
     let flac_item = CheckMenuItem::new("Lossless (FLAC)", true, saved.flac, None);
     let quit_item = MenuItem::new("Quit", true, None);
+    let rate_items: Vec<CheckMenuItem> =
+        (1..=10).rev().map(|r| CheckMenuItem::new(r.to_string(), false, false, None)).collect();
+    let sign_out_item = MenuItem::new("Sign Out", true, None);
+    let rate_menu = Submenu::new("Rate", true);
+    for item in &rate_items {
+        rate_menu.append(item).unwrap();
+    }
+    rate_menu.append(&PredefinedMenuItem::separator()).unwrap();
+    rate_menu.append(&sign_out_item).unwrap();
     menu.append(&now_item).unwrap();
     menu.append(&PredefinedMenuItem::separator()).unwrap();
     menu.append(&play_item).unwrap();
@@ -455,6 +594,13 @@ fn main() {
         flac_item,
         channel_items,
         quit_item,
+        rate_menu,
+        rate_items,
+        sign_out_item,
+        sign_in_item: MenuItem::new("Sign In to Rate…", true, None),
+        account: Account::load(),
+        signing_in: false,
+        rate_error: None,
         controls: None,
         audio,
         proxy: proxy.clone(),
@@ -467,6 +613,7 @@ fn main() {
         progress_shown: false,
         progress_drawn: (u64::MAX, 0),
     };
+    app.place_account_items();
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -480,7 +627,7 @@ fn main() {
                         .build()
                         .expect("tray icon"),
                 );
-                let config = PlatformConfig { display_name: "rp", dbus_name: "rp", hwnd: None };
+                let config = PlatformConfig { display_name: "Paradise", dbus_name: "paradise", hwnd: None };
                 if let Ok(mut c) = MediaControls::new(config) {
                     let p = proxy.clone();
                     if c.attach(move |e| {
@@ -511,6 +658,12 @@ fn main() {
                     app.set_flac(on);
                 } else if e.id == *app.quit_item.id() {
                     *control_flow = ControlFlow::Exit;
+                } else if e.id == *app.sign_in_item.id() {
+                    app.sign_in();
+                } else if e.id == *app.sign_out_item.id() {
+                    app.sign_out();
+                } else if let Some(i) = app.rate_items.iter().position(|c| *c.id() == e.id) {
+                    app.rate(10 - i as u8);
                 } else if let Some(i) = app.channel_items.iter().position(|c| *c.id() == e.id) {
                     app.set_channel(i);
                 }
@@ -534,10 +687,12 @@ fn main() {
             }
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => app.update_progress(),
             Event::UserEvent(UserEvent::Player(player::Event::Error(e))) => {
-                eprintln!("rp: stream error: {e}");
+                eprintln!("paradise: stream error: {e}");
                 app.now_item.set_text(truncate(&format!("Connection problem: {e}"), 70));
             }
             Event::UserEvent(UserEvent::Details(idx, g, np)) => app.on_details(idx, g, np),
+            Event::UserEvent(UserEvent::SignedIn(r)) => app.on_signed_in(r),
+            Event::UserEvent(UserEvent::Rated(id, before, r)) => app.on_rated(id, before, r),
             _ => {}
         }
         // Tick once a second while the progress row is visible; otherwise sleep until an event.
