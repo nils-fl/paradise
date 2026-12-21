@@ -116,9 +116,7 @@ pub fn rating_value(v: &serde_json::Value) -> Option<u8> {
 /// runs a few seconds off from the audio; the caller corrects it. With your login cookie the
 /// answer includes your own rating.
 pub fn fetch(chan: u32, cookie: Option<&str>) -> Result<NowPlaying, Box<dyn std::error::Error>> {
-    let url = format!(
-        "https://api.radioparadise.com/api/nowplaying_list_v2022?chan={chan}&list_num=1"
-    );
+    let url = format!("https://api.radioparadise.com/api/nowplaying_list_v2022?chan={chan}&list_num=1");
     let mut req = crate::player::HTTP.get(&url);
     if let Some(c) = cookie {
         req = req.header("Cookie", c);
@@ -192,8 +190,7 @@ impl Saved {
             let _ = std::fs::create_dir_all(dir);
         }
         let b = |v: bool| if v { 1 } else { 0 };
-        let text =
-            format!("channel={}\nplaying={}\nflac={}\n", self.channel, b(self.playing), b(self.flac));
+        let text = format!("channel={}\nplaying={}\nflac={}\n", self.channel, b(self.playing), b(self.flac));
         let _ = std::fs::write(path, text);
     }
 }

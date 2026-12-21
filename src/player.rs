@@ -24,7 +24,11 @@ pub enum Cmd {
 pub enum Event {
     /// `StreamTitle` ("Artist - Title") and `StreamUrl` (cover image) from the stream.
     /// `first`: the first title after connecting (joined mid-song), not a song change.
-    Title { title: String, cover: String, first: bool },
+    Title {
+        title: String,
+        cover: String,
+        first: bool,
+    },
     Error(String),
 }
 
@@ -180,19 +184,11 @@ impl Source for StreamSource {
 /// Opens the stream and starts a decoder thread. Returns once the format is known.
 fn open(url: &str, stop: Arc<AtomicBool>, events: Sender<Event>) -> Result<StreamSource, String> {
     let resp = HTTP.get(url).header("Icy-MetaData", "1").call().map_err(|e| e.to_string())?;
-    let metaint = resp
-        .headers()
-        .get("icy-metaint")
-        .and_then(|v| v.to_str().ok()?.parse().ok())
-        .unwrap_or(0);
+    let metaint = resp.headers().get("icy-metaint").and_then(|v| v.to_str().ok()?.parse().ok()).unwrap_or(0);
     let flac = url.ends_with("flac");
     let meta = Arc::new(Mutex::new(None));
-    let reader = IcyReader {
-        inner: resp.into_body().into_reader(),
-        metaint,
-        until_meta: metaint,
-        meta: meta.clone(),
-    };
+    let reader =
+        IcyReader { inner: resp.into_body().into_reader(), metaint, until_meta: metaint, meta: meta.clone() };
     let decoder = Decoder::builder()
         .with_data(reader)
         .with_hint(if flac { "ogg" } else { "aac" })
@@ -217,8 +213,7 @@ fn open(url: &str, stop: Arc<AtomicBool>, events: Sender<Event>) -> Result<Strea
                 }
             }
             let chunk: Vec<f32> = decoder.by_ref().take(CHUNK).collect();
-            if chunk.is_empty() || stop.load(Ordering::Relaxed) || tx.send(Msg::Samples(chunk)).is_err()
-            {
+            if chunk.is_empty() || stop.load(Ordering::Relaxed) || tx.send(Msg::Samples(chunk)).is_err() {
                 return;
             }
         }
