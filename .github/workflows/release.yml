@@ -13,7 +13,7 @@ jobs:
   dmg:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check the tag matches Cargo.toml
         if: startsWith(github.ref, 'refs/tags/')
@@ -55,7 +55,7 @@ jobs:
           scripts/release.sh
           rm "$NOTARY_KEY_PATH"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Paradise-dmg
           path: target/Paradise-*.dmg*
