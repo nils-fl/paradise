@@ -28,7 +28,7 @@ DMG=target/Paradise-$VERSION.dmg
 notarize() {
   file=$1
   shift
-  xcrun notarytool submit "$file" --wait --timeout 30m "$@" > target/notary.log 2>&1 || true
+  xcrun notarytool submit "$file" --wait --timeout 2h "$@" > target/notary.log 2>&1 || true
   cat target/notary.log
   grep -q "status: Accepted" target/notary.log || { echo "Notarization of $file failed." >&2; exit 1; }
 }

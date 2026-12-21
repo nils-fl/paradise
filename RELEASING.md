@@ -41,5 +41,8 @@ SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" NOTARY_PROFILE=para
 4. When the workflow finishes, check the draft release, download the DMG once to try it, and
    publish.
 
+Notarization usually takes a few minutes, but a team's first submissions can sit "In Progress"
+for an hour or more; `release.sh` waits up to two hours. `xcrun notarytool history` shows the queue.
+
 `workflow_dispatch` (Actions → Release → Run workflow) runs the same build without a tag and keeps
 the DMG as a workflow artifact, handy for testing the secrets.
