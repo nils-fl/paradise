@@ -1,18 +1,12 @@
 //! Paradise — a tiny Radio Paradise menu bar player.
 
 mod account;
+mod glyph;
 mod meta;
 mod player;
 
 use account::{Account, url_encode};
 use meta::{CHANNELS, NowPlaying, Saved};
-use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, PlatformConfig};
-use std::sync::Arc;
-use std::sync::mpsc;
-use tao::event::{Event, StartCause};
-use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
-use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
-use std::time::{Duration, Instant, SystemTime};
 use objc2::AllocAnyThread;
 use objc2::rc::Retained;
 use objc2_app_kit::{
@@ -20,6 +14,13 @@ use objc2_app_kit::{
     NSForegroundColorAttributeName, NSKernAttributeName,
 };
 use objc2_foundation::{NSMutableAttributedString, NSNumber, NSRange, NSString};
+use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, PlatformConfig};
+use std::sync::Arc;
+use std::sync::mpsc;
+use std::time::{Duration, Instant, SystemTime};
+use tao::event::{Event, StartCause};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
+use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
@@ -37,35 +38,6 @@ enum UserEvent {
     Rated(u32, Option<u8>, Result<u8, account::Error>),
 }
 
-/// Distance from (px, py) to a round-capped segment a–b of radius r (negative = inside).
-fn capsule(px: f32, py: f32, (ax, ay): (f32, f32), (bx, by): (f32, f32), r: f32) -> f32 {
-    let (dx, dy) = (bx - ax, by - ay);
-    let t = (((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy).max(1e-6)).clamp(0.0, 1.0);
-    (px - ax - t * dx).hypot(py - ay - t * dy) - r
-}
-
-/// Signed distance to the glyph: a setting sun with rays over two waves (36×36 canvas).
-fn sunset(x: f32, y: f32) -> f32 {
-    let (cx, cy) = (18.0, 21.0);
-    // Half disc above the horizon.
-    let mut d = ((x - cx).hypot(y - cy) - 7.5).max(y - (cy - 1.0));
-    for deg in [180.0f32, 140.0, 90.0, 40.0, 0.0] {
-        let (s, c) = deg.to_radians().sin_cos();
-        let ray = capsule(x, y, (cx + c * 10.0, cy - s * 10.0), (cx + c * 13.2, cy - s * 13.2), 1.45);
-        d = d.min(ray);
-    }
-    for (y0, phase) in [(25.5, 0.0), (31.0, std::f32::consts::PI)] {
-        let pt = |i: u32| {
-            let wx = 4.0 + i as f32 * 28.0 / 40.0;
-            (wx, y0 + 1.4 * (0.55 * wx + phase).sin())
-        };
-        for i in 0..40 {
-            d = d.min(capsule(x, y, pt(i), pt(i + 1), 1.45));
-        }
-    }
-    d
-}
-
 /// The menu bar glyph, rendered with 4×4 supersampling as a template image.
 fn icon() -> Icon {
     const N: u32 = 36;
@@ -79,7 +51,7 @@ fn icon() -> Icon {
                     let px = x as f32 + (sx as f32 + 0.5) / SS as f32;
                     let py = y as f32 + (sy as f32 + 0.5) / SS as f32;
                     // Shifted so the glyph (y≈6.4–33.9) is centred in the canvas, in line with the title text.
-                    if sunset(px, py + 2.1) <= 0.0 {
+                    if glyph::sunset(px, py + 2.1) <= 0.0 {
                         hits += 1;
                     }
                 }
@@ -94,10 +66,7 @@ fn icon() -> Icon {
 fn open_in_spotify(np: &NowPlaying) {
     let query = url_encode(&format!("{} {}", np.artist, np.title));
     let open = |url: String| {
-        std::process::Command::new("/usr/bin/open")
-            .arg(url)
-            .status()
-            .is_ok_and(|s| s.success())
+        std::process::Command::new("/usr/bin/open").arg(url).status().is_ok_and(|s| s.success())
     };
     if !open(format!("spotify:search:{query}")) {
         open(format!("https://open.spotify.com/search/{query}"));
@@ -158,11 +127,7 @@ fn mmss(d: Duration) -> String {
 
 /// `t` shifted by a signed number of milliseconds.
 fn shift(t: SystemTime, ms: i64) -> SystemTime {
-    if ms >= 0 {
-        t + Duration::from_millis(ms as u64)
-    } else {
-        t - Duration::from_millis(ms.unsigned_abs())
-    }
+    if ms >= 0 { t + Duration::from_millis(ms as u64) } else { t - Duration::from_millis(ms.unsigned_abs()) }
 }
 
 struct App {
@@ -701,4 +666,3 @@ fn main() {
         }
     });
 }
-

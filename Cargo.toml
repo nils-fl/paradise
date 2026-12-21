@@ -2,6 +2,12 @@
 name = "paradise"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.88"
+description = "A tiny menu bar player for Radio Paradise on macOS"
+license = "MIT"
+repository = "https://github.com/nils-fl/paradise"
+readme = "README.md"
+publish = false
 
 [dependencies]
 objc2 = "0.6"

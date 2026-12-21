@@ -39,18 +39,27 @@ almost no CPU while paused.
 
 ## Install
 
-You need macOS 12 or later and a Rust toolchain (1.85 or later, for edition 2024).
+1. Download `Paradise-x.y.z.dmg` from the
+   [latest release](https://github.com/nils-fl/paradise/releases/latest).
+2. Open it and drag **Paradise** into **Applications**.
+3. Start Paradise. A sunset appears in the menu bar; click it and pick a channel.
+
+It needs macOS 12 or later and runs natively on Apple silicon and Intel Macs. The app is signed
+and notarized by Apple. To start it at login, add it in *System Settings → General → Login Items*.
+
+### Build from source
+
+You need a Rust toolchain (1.88 or later).
 
 ```sh
-git clone https://github.com/nils-fl/rp.git
-cd rp
+git clone https://github.com/nils-fl/paradise.git
+cd paradise
 scripts/bundle.sh
 open ~/Applications/Paradise.app
 ```
 
 `bundle.sh` builds a release binary, wraps it in `Paradise.app` (ad-hoc signed, menu bar only) and
-installs it into `~/Applications`. To start it at login, add it in *System Settings → General →
-Login Items*.
+installs it into `~/Applications`.
 
 ## Rating songs
 
@@ -70,6 +79,12 @@ Everything lives in `~/Library/Application Support/Paradise/`:
 
 Delete the folder to start fresh.
 
+## Privacy
+
+Paradise talks only to Radio Paradise (`radioparadise.com`: streams, song details, sign-in and
+ratings), all over HTTPS. **Open in Spotify** opens a Spotify search for the current song in your
+browser or the Spotify app. There is no analytics, tracking or update check.
+
 ## How it works
 
 | File             | Role                                                                    |
@@ -78,6 +93,7 @@ Delete the folder to start fresh.
 | `src/player.rs`  | Streams over HTTP and decodes AAC or FLAC on its own thread             |
 | `src/meta.rs`    | Channel list, song details from the RP API, saved settings              |
 | `src/account.rs` | Sign-in, the stored cookie, and ratings                                 |
+| `src/glyph.rs`   | The sunset glyph, drawn as a distance field for both icons              |
 
 The AAC streams carry the song title in-band (ICY metadata), so Paradise knows the moment a song
 changes. It then asks the RP API for album, year, cover, length and ratings. The FLAC streams
@@ -96,10 +112,17 @@ cargo test                          # unit tests
 cargo clippy
 RP_DEBUG=1 cargo run                # log song details and timing
 RP_AUTOPLAY=1 cargo run             # start playing at launch
+scripts/make_icon.sh                # re-render assets/AppIcon.icns after changing the glyph
 ```
+
+Releases are built, signed and notarized by GitHub Actions; see [RELEASING.md](RELEASING.md).
 
 ## Credits
 
 Paradise is an unofficial player, not made by or affiliated with Radio Paradise. Radio Paradise
 is listener-supported and ad-free. If you enjoy it, please
 [support them](https://radioparadise.com/support).
+
+## License
+
+[MIT](LICENSE)
