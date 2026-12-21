@@ -5,25 +5,9 @@ A tiny menu bar player for [Radio Paradise](https://radioparadise.com) on macOS.
 One small Rust binary with no Dock icon and no window, just a sunset in your menu bar. It uses
 almost no CPU while paused.
 
-```
-☀ Manu Chao – Solamente (w/ Santa Fe Clan)
-┌──────────────────────────────────────────────┐
-│ Manu Chao – Solamente  (Solamente, 2025)     │
-│ 1:57  ━━━━━━━━━━━●━━━━━━━━━  2:59            │
-├──────────────────────────────────────────────┤
-│ Pause                                        │
-│ Open in Spotify                              │
-│ Rate  (avg 6.4)                            ▸ │
-├──────────────────────────────────────────────┤
-│ ✓ Main Mix                                   │
-│   Mellow Mix                                 │
-│   Rock Mix                                   │
-│   …                                          │
-├──────────────────────────────────────────────┤
-│ ✓ Lossless (FLAC)                            │
-│ Quit                                         │
-└──────────────────────────────────────────────┘
-```
+<p align="center">
+  <img src="assets/screenshot.png" width="600" alt="Paradise's menu open below the menu bar: the current song with album, year and a progress bar, then Pause, Open in Spotify, Rate, the channel list with Velvet checked, Lossless (FLAC) and Quit.">
+</p>
 
 ## Features
 
