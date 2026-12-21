@@ -3,7 +3,7 @@
 A tiny menu bar player for [Radio Paradise](https://radioparadise.com) on macOS.
 
 One small Rust binary with no Dock icon and no window, just a sunset in your menu bar. It uses
-almost no CPU while paused.
+under 1% CPU while playing and about 20 MB of memory.
 
 <p align="center">
   <img src="assets/screenshot.png" width="600" alt="Paradise's menu open below the menu bar: the current song with album, year and a progress bar, then Pause, Open in Spotify, Rate, the channel list with Velvet checked, Lossless (FLAC) and Quit.">
@@ -18,6 +18,15 @@ almost no CPU while paused.
   AirPods work. Play/pause toggles playback; next and previous switch channels.
 - **Rate songs 1–10** with your Radio Paradise account. The menu shows the listener average too.
 - **Open in Spotify:** searches Spotify for the current song, so you can save it there.
+- **Light:** a 5 MB download. Measured on an M1 Pro:
+
+  | Mode          | CPU    | Memory |
+  |---------------|--------|--------|
+  | Playing AAC   | 0.8%   | 22 MB  |
+  | Playing FLAC  | 0.8%   | 22 MB  |
+  | Paused        | 0.0%   | 15 MB  |
+
+  CPU is the share of one core over 90 seconds; memory is the footprint Activity Monitor shows.
 - **Low-maintenance:** reconnects on its own after network drops, and remembers channel, quality
   and whether it was playing.
 
